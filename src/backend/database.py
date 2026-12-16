@@ -2,6 +2,9 @@
 MongoDB database configuration and setup for Mergington High School API
 """
 
+from datetime import datetime, timedelta, timezone
+
+from bson import ObjectId
 from pymongo import MongoClient
 from argon2 import PasswordHasher, exceptions as argon2_exceptions
 
@@ -10,6 +13,8 @@ client = MongoClient('mongodb://localhost:27017/')
 db = client['mergington_high']
 activities_collection = db['activities']
 teachers_collection = db['teachers']
+announcements_collection = db['announcements']
+teacher_sessions_collection = db['teacher_sessions']
 
 # Methods
 
@@ -49,6 +54,25 @@ def init_database():
         for teacher in initial_teachers:
             teachers_collection.insert_one(
                 {"_id": teacher["username"], **teacher})
+
+    teacher_sessions_collection.create_index("expires_at", expireAfterSeconds=0)
+
+    # Record the seed separately so deleting the example does not bring it back.
+    seed_id = "announcements-example"
+    if db["initialization"].find_one({"_id": seed_id}) is None:
+        expiration = datetime.now(timezone.utc).date() + timedelta(days=30)
+        announcements_collection.update_one(
+            {"_id": ObjectId("000000000000000000000001")},
+            {"$setOnInsert": {
+                "message": "Welcome! Explore the activity list and ask a teacher to help you sign up.",
+                "start_date": None,
+                "expiration_date": expiration.isoformat(),
+            }},
+            upsert=True,
+        )
+        db["initialization"].update_one(
+            {"_id": seed_id}, {"$setOnInsert": {"initialized": True}}, upsert=True
+        )
 
 
 # Initial database if empty
